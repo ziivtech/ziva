@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui";
 import { useSession } from "@/lib/session";
@@ -75,13 +75,30 @@ function Brand() {
   );
 }
 
-function Navigation({ className = "", onNavigate }: { className?: string; onNavigate?: () => void }) {
-  const pathname = usePathname();
+type NavigationProps = { className?: string; onNavigate?: () => void };
+
+/**
+ * The current address is only known in the browser, so it is read inside Suspense. Until
+ * then the same links show without a highlight.
+ */
+function Navigation(props: NavigationProps) {
+  return (
+    <Suspense fallback={<NavigationLinks {...props} pathname={null} />}>
+      <CurrentNavigation {...props} />
+    </Suspense>
+  );
+}
+
+function CurrentNavigation(props: NavigationProps) {
+  return <NavigationLinks {...props} pathname={usePathname()} />;
+}
+
+function NavigationLinks({ className = "", onNavigate, pathname }: NavigationProps & { pathname: string | null }) {
   return (
     <nav aria-label="Main" className={className}>
       <ul className="flex flex-col gap-1">
         {NAV_ITEMS.map((item) => {
-          const current = isActive(item, pathname);
+          const current = pathname !== null && isActive(item, pathname);
           return (
             <li key={item.href}>
               <Link
@@ -108,8 +125,8 @@ function AccountBox({ className = "" }: { className?: string }) {
 
   return (
     <div className={`flex flex-col gap-3 border-t border-border pt-4 ${className}`}>
-      <p className="truncate text-sm text-text/70" title={user.email}>
-        {user.email}
+      <p className="min-h-5 truncate text-sm text-text/70" title={user?.email}>
+        {user?.email}
       </p>
       <Button
         variant="quiet"
