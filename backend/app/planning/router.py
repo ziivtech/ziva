@@ -7,10 +7,16 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field, field_validator
 
+from app.approvals.service import expire_overdue
 from app.auth.dependencies import CurrentUser, DbSession
 from app.clock import utcnow
 from app.llm.dependencies import AgentModel
-from app.planning.service import ObjectiveView, create_objective, list_objectives
+from app.planning.service import (
+    ObjectiveView,
+    create_objective,
+    list_objectives,
+    objective_data,
+)
 from app.planning.workflow import start_planning
 from app.projects.dependencies import CurrentProject
 
@@ -37,6 +43,7 @@ class ObjectiveIn(BaseModel):
 
 @router.get("")
 def get_objectives(project: CurrentProject, db: DbSession) -> list[dict[str, Any]]:
+    expire_overdue(db, utcnow())
     return [objective_data(view) for view in list_objectives(db, project.id)]
 
 
@@ -53,40 +60,3 @@ async def set_objective(
     objective = create_objective(db, project=project, author=user, text=body.text, now=utcnow())
     await start(objective.id)
     return objective_data(ObjectiveView(objective=objective, plan=None))
-
-
-def objective_data(view: ObjectiveView) -> dict[str, Any]:
-    objective, plan, approval = view.objective, view.plan, view.approval
-    return {
-        "id": str(objective.id),
-        "text": objective.text,
-        "status": objective.status,
-        "error": objective.error,
-        "created_at": objective.created_at.isoformat(),
-        "plan": None
-        if plan is None
-        else {
-            "id": str(plan.id),
-            "summary": plan.summary,
-            "cost_usd": str(view.cost_usd) if view.cost_usd is not None else None,
-            "tasks": [
-                {
-                    "position": task.position,
-                    "agent": task.agent,
-                    "title": task.title,
-                    "brief": task.brief,
-                    "done_when": task.done_when,
-                    "depends_on": task.depends_on,
-                    "status": task.status,
-                }
-                for task in view.tasks
-            ],
-        },
-        "approval": None
-        if approval is None
-        else {
-            "id": str(approval.id),
-            "status": approval.status,
-            "expires_at": approval.expires_at.isoformat(),
-        },
-    }

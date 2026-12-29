@@ -16,6 +16,8 @@ class ObjectiveStatus(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
     REJECTED = "rejected"
+    # The CEO did not decide within the approval's lifetime.
+    EXPIRED = "expired"
     FAILED = "failed"
 
 

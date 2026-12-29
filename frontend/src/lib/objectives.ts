@@ -1,6 +1,6 @@
 import { api } from "@/lib/api";
 
-export type ObjectiveStatus = "planning" | "awaiting_approval" | "approved" | "rejected" | "failed";
+export type ObjectiveStatus = "planning" | "awaiting_approval" | "approved" | "rejected" | "expired" | "failed";
 
 export type PlannedTask = {
   position: number;
@@ -19,7 +19,7 @@ export type Objective = {
   error: string | null;
   created_at: string;
   plan: { id: string; summary: string; cost_usd: string | null; tasks: PlannedTask[] } | null;
-  approval: { id: string; status: string; expires_at: string } | null;
+  approval: { id: string; status: string; expires_at: string; content_hash: string } | null;
 };
 
 const objectivesPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/objectives`;
@@ -35,6 +35,7 @@ export const STATUS_LABELS: Record<ObjectiveStatus, string> = {
   awaiting_approval: "Waiting for your approval",
   approved: "Approved",
   rejected: "Rejected",
+  expired: "Approval expired",
   failed: "Planning failed",
 };
 

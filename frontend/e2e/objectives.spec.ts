@@ -49,7 +49,7 @@ const planned = {
       },
     ],
   },
-  approval: { id: "appr-1", status: "pending", expires_at: "2026-12-30T10:00:00Z" },
+  approval: { id: "appr-1", status: "pending", expires_at: "2026-12-30T10:00:00Z", content_hash: "c".repeat(64) },
 };
 
 /** Stand-ins for the project, chat and objectives APIs: nothing real is planned or spent. */
@@ -65,6 +65,10 @@ async function fakeObjectivesApi(page: Page) {
       return route.fulfill({ status: 202, json: planning });
     }
     return route.fulfill({ json: listed });
+  });
+  await page.route(`**/api/projects/${PROJECT.id}/approvals/appr-1/decision`, (route) => {
+    listed = [{ ...planned, status: "approved" }];
+    return route.fulfill({ json: {} });
   });
 }
 
@@ -89,4 +93,8 @@ test("an objective becomes a plan waiting for approval and fits the screen", asy
   await expect(objectives.getByText(/Planning cost \$0\.06/)).toBeVisible();
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: testInfo.outputPath("plan.png"), fullPage: true });
+
+  await objectives.getByRole("button", { name: "Approve plan" }).click();
+  await expect(objectives.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(objectives.getByRole("button", { name: "Approve plan" })).toHaveCount(0);
 });

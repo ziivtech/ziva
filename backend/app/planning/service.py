@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -158,7 +159,11 @@ def list_objectives(
     )
     if limit is not None:
         query = query.limit(limit)
-    objectives = list(db.scalars(query))
+    return objective_views(db, list(db.scalars(query)))
+
+
+def objective_views(db: Session, objectives: list[Objective]) -> list[ObjectiveView]:
+    """Each objective with its plan, tasks, approval and planning cost, in the given order."""
     ids = [objective.id for objective in objectives]
     plans = {
         plan.objective_id: plan
@@ -229,4 +234,45 @@ def _status_words(view: ObjectiveView) -> str:
         return "plan drafted, waiting for the CEO's approval." if pending else "plan drafted."
     if status == ObjectiveStatus.REJECTED:
         return "the CEO rejected the plan."
+    if status == ObjectiveStatus.EXPIRED:
+        return "the plan was not approved within 24 hours and has expired."
     return "the CEO approved the plan."
+
+
+def objective_data(view: ObjectiveView) -> dict[str, Any]:
+    objective, plan, approval = view.objective, view.plan, view.approval
+    return {
+        "id": str(objective.id),
+        "text": objective.text,
+        "status": objective.status,
+        "error": objective.error,
+        "created_at": objective.created_at.isoformat(),
+        "plan": None
+        if plan is None
+        else {
+            "id": str(plan.id),
+            "summary": plan.summary,
+            "cost_usd": str(view.cost_usd) if view.cost_usd is not None else None,
+            "tasks": [
+                {
+                    "position": task.position,
+                    "agent": task.agent,
+                    "title": task.title,
+                    "brief": task.brief,
+                    "done_when": task.done_when,
+                    "depends_on": task.depends_on,
+                    "status": task.status,
+                }
+                for task in view.tasks
+            ],
+        },
+        "approval": None
+        if approval is None
+        else {
+            "id": str(approval.id),
+            "status": approval.status,
+            "expires_at": approval.expires_at.isoformat(),
+            # Sent back with the decision, so it applies only to the plan that was shown.
+            "content_hash": approval.content_hash,
+        },
+    }

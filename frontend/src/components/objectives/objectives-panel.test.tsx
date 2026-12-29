@@ -48,7 +48,7 @@ const planned: Objective = {
       },
     ],
   },
-  approval: { id: "appr-1", status: "pending", expires_at: "2026-12-30T10:00:00Z" },
+  approval: { id: "appr-1", status: "pending", expires_at: "2026-12-30T10:00:00Z", content_hash: "a".repeat(64) },
 };
 
 afterEach(() => {
@@ -100,7 +100,28 @@ describe("ObjectivesPanel", () => {
     expect(calls).toBe(2);
   });
 
-  it("shows why planning failed", async () => {
+  it("approves the plan as shown and then shows it approved", async () => {
+    let decided = false;
+    const fetchMock = fakeApi({
+      [`GET ${PATH}`]: () => ({ body: [decided ? { ...planned, status: "approved" } : planned] }),
+      [`POST /api/projects/${ID}/approvals/appr-1/decision`]: () => {
+        decided = true;
+        return { body: {} };
+      },
+    });
+    render(<ObjectivesPanel projectId={ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Approve plan" }));
+
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve plan" })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/projects/${ID}/approvals/appr-1/decision`,
+      expect.objectContaining({ body: JSON.stringify({ decision: "approve", content_hash: "a".repeat(64) }) }),
+    );
+  });
+
+    it("shows why planning failed", async () => {
     const failed = { ...planning, status: "failed" as const, error: "ANTHROPIC_API_KEY is not set in .env." };
     fakeApi({ [`GET ${PATH}`]: { body: [failed] } });
     render(<ObjectivesPanel projectId={ID} />);

@@ -8,7 +8,10 @@ import { Button } from "@/components/ui";
 import { useSession } from "@/lib/session";
 
 /** Only screens that exist are listed. Later build steps add Approvals, Activity and Audit. */
-const NAV_ITEMS = [{ href: "/", label: "Projects", activeFor: ["/projects/"] }] as const;
+const NAV_ITEMS = [
+  { href: "/", label: "Projects", activeFor: ["/projects/"] },
+  { href: "/approvals", label: "Approvals", activeFor: [] },
+] as const;
 
 function isActive(item: (typeof NAV_ITEMS)[number], pathname: string): boolean {
   return pathname === item.href || item.activeFor.some((prefix) => pathname.startsWith(prefix));
