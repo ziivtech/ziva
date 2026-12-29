@@ -91,3 +91,12 @@ def ceo(db_session: Session) -> Ceo:
         verified_counter=previous_step,
     )
     return Ceo(user=user, email=email, password=password, totp=authenticator)
+
+
+@pytest.fixture
+def signed_in(client: TestClient, ceo: Ceo) -> TestClient:
+    """The API client, signed in as the CEO."""
+    body = {"email": ceo.email, "password": ceo.password, "code": ceo.totp.now()}
+    response = client.post("/api/auth/login", json=body)
+    assert response.status_code == 200, response.text
+    return client

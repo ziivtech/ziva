@@ -24,3 +24,4 @@
 
 - Node type definitions are pinned to Node 24, the version the app runs on.
 - The Next.js development badge is hidden (`devIndicators: false`) because it covered the Sign out button. Errors still appear.
+- In development the frontend runs on the host (`npm run dev`), not in Docker. On Windows, Docker Desktop does not reliably pass file changes into containers, and the Next.js docs (`guides/local-development.md`) recommend this. The Docker frontend service remains behind the `docker-frontend` profile.

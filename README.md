@@ -4,13 +4,16 @@ Internal AI workforce platform for ZIIV Technologies. You give ZIVA an objective
 
 ## Run it locally
 
-1. Install and start Docker Desktop.
+1. Install and start Docker Desktop, and Node.js 24.
 2. `cp .env.example .env` and set `POSTGRES_PASSWORD`. Add `ANTHROPIC_API_KEY` when you want real model calls.
    Generate `TOTP_ENCRYPTION_KEY` with the command shown in `.env.example`.
-3. `docker compose up --build`
-4. Create the CEO account once, in an interactive terminal. You will need your phone's authenticator app:
-   `docker compose run --rm -it backend python -m app.auth.cli create-ceo`
-5. Open http://localhost:3000. The API health check is at http://localhost:8000/api/health.
+3. Start the database and backend: `docker compose up -d --build`
+4. Start the app (keep this terminal open): `cd frontend`, `npm install` the first time, then `npm run dev`
+5. Create the CEO account once, in another terminal. You will need your phone's authenticator app:
+   `docker compose run --rm -it backend python -m app.auth.cli create-ceo --email you@example.com`
+6. Open http://localhost:3000. The API docs are at http://localhost:8000/api/docs.
+
+The frontend runs on the computer rather than in Docker, because Docker on Windows does not pass file changes into containers reliably. `docker compose --profile docker-frontend up` still runs it in Docker if you need that.
 
 API calls that change data must send `Origin: http://localhost:3000` (browsers do this automatically).
 

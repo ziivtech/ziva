@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 
 /** Small shared building blocks so every screen looks and behaves the same. */
 
@@ -28,6 +28,23 @@ export function TextField({ label, id, className = "", ...props }: TextFieldProp
       <input
         id={id}
         className={`min-h-11 rounded-lg border border-border bg-background px-3 text-base text-text placeholder:text-text/40 ${className}`}
+        {...props}
+      />
+    </div>
+  );
+}
+
+type TextAreaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; id: string };
+
+export function TextArea({ label, id, className = "", ...props }: TextAreaProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        className={`min-h-24 rounded-lg border border-border bg-background px-3 py-2 text-base text-text placeholder:text-text/40 ${className}`}
         {...props}
       />
     </div>

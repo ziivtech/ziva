@@ -8,11 +8,13 @@ from fastapi.responses import JSONResponse
 
 from app.auth.router import router as auth_router
 from app.config import Settings, get_settings
+from app.projects.router import router as projects_router
 from app.security import require_same_origin
 
 app = FastAPI(title="ZIVA", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.middleware("http")(require_same_origin)
 app.include_router(auth_router)
+app.include_router(projects_router)
 
 
 @app.get("/api/health")

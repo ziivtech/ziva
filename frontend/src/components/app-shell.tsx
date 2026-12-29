@@ -8,7 +8,11 @@ import { Button } from "@/components/ui";
 import { useSession } from "@/lib/session";
 
 /** Only screens that exist are listed. Later build steps add Approvals, Activity and Audit. */
-const NAV_ITEMS = [{ href: "/", label: "Projects" }] as const;
+const NAV_ITEMS = [{ href: "/", label: "Projects", activeFor: ["/projects/"] }] as const;
+
+function isActive(item: (typeof NAV_ITEMS)[number], pathname: string): boolean {
+  return pathname === item.href || item.activeFor.some((prefix) => pathname.startsWith(prefix));
+}
 
 /**
  * Desktop first: a fixed sidebar from the md breakpoint up. On a phone the same
@@ -77,7 +81,7 @@ function Navigation({ className = "", onNavigate }: { className?: string; onNavi
     <nav aria-label="Main" className={className}>
       <ul className="flex flex-col gap-1">
         {NAV_ITEMS.map((item) => {
-          const current = pathname === item.href;
+          const current = isActive(item, pathname);
           return (
             <li key={item.href}>
               <Link

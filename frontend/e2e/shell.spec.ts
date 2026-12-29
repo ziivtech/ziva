@@ -1,19 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-const CEO = { email: "ceo@ziiv.example" };
-
-async function expectNoSidewaysScroll(page: Page) {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
-}
-
-/** Pretend to be signed in without touching the real account or audit log. */
-async function fakeSignedIn(page: Page, baseURL: string) {
-  await page.context().addCookies([{ name: "ziva_session", value: "e2e-fake", url: baseURL }]);
-  await page.route("**/api/auth/me", (route) => route.fulfill({ json: CEO }));
-}
+import { CEO, expectNoSidewaysScroll, fakeSignedIn } from "./helpers";
 
 test("a visitor without a session is sent to sign-in, keeping the page they wanted", async ({ page }) => {
   await page.goto("/?tab=1");
@@ -40,6 +27,7 @@ test("the sign-in page fits the screen and shows the server's answer", async ({ 
 
 test("a signed-in user sees the app shell for their screen size", async ({ page, baseURL }, testInfo) => {
   await fakeSignedIn(page, baseURL!);
+  await page.route("**/api/projects", (route) => route.fulfill({ json: [] }));
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
