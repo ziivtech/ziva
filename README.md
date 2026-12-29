@@ -27,6 +27,9 @@ Run from the repository root.
 | Apply migrations | `docker compose run --rm backend alembic upgrade head` (also runs when the backend starts) |
 | New migration | `docker compose run --rm backend alembic revision -m "describe change"` |
 | Frontend lint | `cd frontend && npm run lint` |
+| Frontend types | `cd frontend && npm run typecheck` |
+| Frontend unit tests | `cd frontend && npm test` |
+| Browser tests (app must be running; first time: `npx playwright install chromium`) | `cd frontend && npm run test:e2e` |
 | Frontend build | `cd frontend && npm run build` |
 | Stop | `docker compose down` (add `-v` to wipe the database) |
 

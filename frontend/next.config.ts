@@ -5,6 +5,8 @@ const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // The idle dev badge covers the sidebar's Sign out button. Errors still show when they happen.
+  devIndicators: false,
   partialPrefetching: true,
   turbopack: {
     rules: {

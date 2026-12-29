@@ -88,7 +88,9 @@ def test_account_locks_after_five_failures(
 def test_requests_without_a_valid_session_are_refused(client: TestClient) -> None:
     assert client.get("/api/auth/me").status_code == 401
     client.cookies.set(COOKIE_NAME, "made-up-token")
-    assert client.get("/api/auth/me").status_code == 401
+    response = client.get("/api/auth/me")
+    assert response.status_code == 401
+    assert "max-age=0" in response.headers["set-cookie"].lower()  # stale cookie is cleared
 
 
 def test_sign_out_ends_the_session(client: TestClient, ceo: Ceo, db_session: Session) -> None:

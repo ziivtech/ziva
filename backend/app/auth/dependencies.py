@@ -12,7 +12,12 @@ from app.db import get_session
 
 DbSession = Annotated[Session, Depends(get_session)]
 
-_NOT_SIGNED_IN = HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Not signed in.")
+# Also tells the browser to drop a stale cookie, so the app's sign-in redirect cannot loop.
+_NOT_SIGNED_IN = HTTPException(
+    status.HTTP_401_UNAUTHORIZED,
+    detail="Not signed in.",
+    headers={"set-cookie": f"{COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=strict"},
+)
 
 
 def require_session(request: Request, db: DbSession) -> AuthSession:
