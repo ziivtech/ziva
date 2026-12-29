@@ -6,8 +6,13 @@ Internal AI workforce platform for ZIIV Technologies. You give ZIVA an objective
 
 1. Install and start Docker Desktop.
 2. `cp .env.example .env` and set `POSTGRES_PASSWORD`. Add `ANTHROPIC_API_KEY` when you want real model calls.
+   Generate `TOTP_ENCRYPTION_KEY` with the command shown in `.env.example`.
 3. `docker compose up --build`
-4. Open http://localhost:3000. The API health check is at http://localhost:8000/api/health.
+4. Create the CEO account once, in an interactive terminal. You will need your phone's authenticator app:
+   `docker compose run --rm -it backend python -m app.auth.cli create-ceo`
+5. Open http://localhost:3000. The API health check is at http://localhost:8000/api/health.
+
+API calls that change data must send `Origin: http://localhost:3000` (browsers do this automatically).
 
 ## Commands
 

@@ -14,6 +14,19 @@ class Settings(BaseSettings):
     dbos_system_database_url: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
 
+    # Sign-in
+    totp_encryption_key: SecretStr | None = None
+    allowed_origins: str = "http://localhost:3000"
+    session_cookie_secure: bool = True
+    session_idle_minutes: int = 120
+    session_max_hours: int = 12
+    login_max_failures: int = 5
+    login_lockout_minutes: int = 15
+
+    @property
+    def allowed_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:

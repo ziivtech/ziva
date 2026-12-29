@@ -2,21 +2,34 @@
 
 import os
 
+from cryptography.fernet import Fernet
+
 if "TEST_DATABASE_URL" not in os.environ:
     raise RuntimeError("TEST_DATABASE_URL is not set. Run tests with docker compose (see README).")
 os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+os.environ["TOTP_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
+os.environ["ALLOWED_ORIGINS"] = "http://localhost:3000"
+os.environ["SESSION_COOKIE_SECURE"] = "false"
 
 from collections.abc import Iterator  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
 
+import pyotp  # noqa: E402
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.db import get_engine  # noqa: E402
+from app.auth.models import User  # noqa: E402
+from app.auth.service import create_ceo  # noqa: E402
+from app.clock import utcnow  # noqa: E402
+from app.db import get_engine, get_session  # noqa: E402
+from app.main import app  # noqa: E402
 
 ALEMBIC_INI = os.path.join(os.path.dirname(__file__), "..", "alembic.ini")
+APP_ORIGIN = "http://localhost:3000"
 
 
 def alembic_config() -> Config:
@@ -44,3 +57,37 @@ def db_session() -> Iterator[Session]:
         session.close()
         transaction.rollback()
         connection.close()
+
+
+@pytest.fixture
+def client(db_session: Session) -> Iterator[TestClient]:
+    """An API client that shares the test's rolled-back session and sends the app's Origin."""
+    app.dependency_overrides[get_session] = lambda: db_session
+    try:
+        yield TestClient(app, headers={"Origin": APP_ORIGIN})
+    finally:
+        app.dependency_overrides.clear()
+
+
+@dataclass(frozen=True)
+class Ceo:
+    user: User
+    email: str
+    password: str
+    totp: pyotp.TOTP
+
+
+@pytest.fixture
+def ceo(db_session: Session) -> Ceo:
+    """The CEO account, with the authenticator confirmed one time step in the past."""
+    email, password, secret = "ceo@ziiv.example", "correct horse battery", pyotp.random_base32()
+    authenticator = pyotp.TOTP(secret)
+    previous_step = authenticator.timecode(utcnow()) - 2
+    user = create_ceo(
+        db_session,
+        email=email,
+        password=password,
+        totp_secret=secret,
+        verified_counter=previous_step,
+    )
+    return Ceo(user=user, email=email, password=password, totp=authenticator)

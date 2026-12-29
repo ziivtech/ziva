@@ -12,8 +12,10 @@ def table_names() -> set[str]:
 def test_migrations_downgrade_and_upgrade_cleanly() -> None:
     config = alembic_config()
 
+    expected = {"audit_log", "users", "auth_sessions"}
+
     command.downgrade(config, "base")
-    assert "audit_log" not in table_names()
+    assert not expected & table_names()
 
     command.upgrade(config, "head")
-    assert "audit_log" in table_names()
+    assert expected <= table_names()
