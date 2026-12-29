@@ -1,0 +1,243 @@
+"""Run one agent within its step, time and cost limits, and record the run.
+
+The cost limit is enforced before every model request: the output allowance (`max_tokens`)
+is cut to what the money left can pay for, after an estimate of the request's input cost.
+If not even a short answer fits, the run stops without calling the model again.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from pydantic_ai import Agent, RunContext
+from pydantic_ai.exceptions import AgentRunError, ContentFilterError, UsageLimitExceeded
+from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.usage import RunUsage, UsageLimits
+from sqlalchemy.orm import Session
+
+from app.activity.models import AgentRun, RunStatus
+from app.audit.models import ActorType
+from app.audit.service import record
+from app.budgets.service import allowance_for, lock_budgets
+from app.clock import utcnow
+from app.config import Settings
+from app.llm.adapter import request_settings
+from app.llm.prices import (
+    PRICE_TABLE_VERSION,
+    cost_of,
+    is_priced,
+    price_for,
+    rounded_cost,
+    tokens_affordable,
+)
+
+# Thinking counts towards max_tokens, so an allowance below this could not produce an answer.
+MIN_USEFUL_OUTPUT_TOKENS = 1_024
+# Text is rarely under three characters per token, so this overestimates input, never under.
+CHARS_PER_TOKEN_ESTIMATE = 3
+ERROR_TEXT_LIMIT = 500
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    project_id: uuid.UUID
+    agent: str
+    agent_version: str
+    instructions: str
+    prompt: str
+    objective_id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    run_id: uuid.UUID
+    status: RunStatus
+    output: str | None
+    cost_usd: Decimal
+    error: str | None
+
+
+class CostLimitReachedError(Exception):
+    """The money left in this run cannot pay for another model request."""
+
+
+@dataclass
+class CostGuard:
+    """Works out each request's `max_tokens` from the money this run has left."""
+
+    settings: Settings
+    model_name: str
+    cost_limit: Decimal
+    instructions: str
+
+    def settings_for(self, ctx: RunContext[None]) -> ModelSettings:
+        left = self.cost_limit - cost_of(ctx.usage, self.model_name) - self._input_estimate(ctx)
+        affordable = tokens_affordable(left, price_for(self.model_name).output)
+        if affordable < MIN_USEFUL_OUTPUT_TOKENS:
+            raise CostLimitReachedError(f"Cost limit of ${self.cost_limit} reached.")
+        max_tokens = min(self.settings.run_max_output_tokens, affordable)
+        return request_settings(self.settings, max_tokens=max_tokens)
+
+    def _input_estimate(self, ctx: RunContext[None]) -> Decimal:
+        chars = len(self.instructions) + len(ModelMessagesTypeAdapter.dump_json(ctx.messages))
+        tokens = chars // CHARS_PER_TOKEN_ESTIMATE
+        return Decimal(tokens) * price_for(self.model_name).input / Decimal(1_000_000)
+
+
+async def run_agent(
+    db: Session,
+    request: RunRequest,
+    *,
+    model: Model,
+    settings: Settings,
+    now: datetime | None = None,
+) -> RunOutcome:
+    run = _start_run(db, request, model.model_name, settings, now or utcnow())
+    if run.status == RunStatus.BUDGET_REFUSED:
+        return _outcome(run)
+
+    agent: Agent[None, str] = Agent(model, instructions=request.instructions)
+    guard = CostGuard(settings, model.model_name, run.cost_limit_usd, request.instructions)
+    limits = UsageLimits(
+        request_limit=settings.run_max_requests, tool_calls_limit=settings.run_max_tool_calls
+    )
+    usage = RunUsage()
+    try:
+        async with agent.iter(
+            request.prompt,
+            model_settings=guard.settings_for,
+            usage_limits=limits,
+            timeout=settings.run_timeout_seconds,
+        ) as agent_run:
+            async for _node in agent_run:
+                usage = agent_run.usage
+                _save_usage(db, run, usage)
+            usage = agent_run.usage
+            output = agent_run.result.output if agent_run.result else None
+    except (CostLimitReachedError, UsageLimitExceeded, TimeoutError) as error:
+        return _finish_run(db, run, usage, RunStatus.LIMIT_REACHED, error=error)
+    except ContentFilterError as error:
+        return _finish_run(db, run, usage, RunStatus.MODEL_REFUSED, error=error)
+    except AgentRunError as error:
+        return _finish_run(db, run, usage, RunStatus.FAILED, error=error)
+    except Exception as error:
+        # A bug, not an agent failure: record the run as failed, then let it surface.
+        _finish_run(db, run, usage, RunStatus.FAILED, error=error)
+        raise
+    return _finish_run(db, run, usage, RunStatus.SUCCEEDED, output=output)
+
+
+def _start_run(
+    db: Session, request: RunRequest, model_name: str, settings: Settings, now: datetime
+) -> AgentRun:
+    """Check the budget and record the run in one locked transaction."""
+    lock_budgets(db)
+    allowance = allowance_for(
+        db, settings, now=now, objective_id=request.objective_id, task_id=request.task_id
+    )
+    refused = allowance.amount < _cheapest_useful_request(model_name)
+    run = AgentRun(
+        project_id=request.project_id,
+        objective_id=request.objective_id,
+        task_id=request.task_id,
+        agent=request.agent,
+        agent_version=request.agent_version,
+        model=model_name,
+        status=RunStatus.BUDGET_REFUSED if refused else RunStatus.RUNNING,
+        cost_limit_usd=allowance.amount,
+        price_version=PRICE_TABLE_VERSION if is_priced(model_name) else "unknown-model",
+        started_at=now,
+        finished_at=now if refused else None,
+        error=f"No {allowance.limited_by} budget left." if refused else None,
+    )
+    db.add(run)
+    db.flush()
+    record(
+        db,
+        actor_type=ActorType.AGENT,
+        actor_id=request.agent,
+        project_id=request.project_id,
+        action="run.budget_refused" if refused else "run.started",
+        subject_type="agent_run",
+        subject_id=str(run.id),
+        details={
+            "model": model_name,
+            "agent_version": request.agent_version,
+            "cost_limit_usd": str(allowance.amount),
+            "limited_by": str(allowance.limited_by),
+        },
+    )
+    db.commit()
+    return run
+
+
+def _cheapest_useful_request(model_name: str) -> Decimal:
+    return MIN_USEFUL_OUTPUT_TOKENS * price_for(model_name).output / Decimal(1_000_000)
+
+
+def _save_usage(db: Session, run: AgentRun, usage: RunUsage) -> None:
+    """Store the spend so far, so a crash mid-run still leaves its real cost on record."""
+    _copy_usage(run, usage)
+    db.commit()
+
+
+def _finish_run(
+    db: Session,
+    run: AgentRun,
+    usage: RunUsage,
+    status: RunStatus,
+    *,
+    output: str | None = None,
+    error: BaseException | None = None,
+) -> RunOutcome:
+    run.status = status
+    run.result = output
+    run.error = _describe(error) if error else None
+    run.finished_at = utcnow()
+    _copy_usage(run, usage)
+    details: dict[str, Any] = {
+        "status": str(status),
+        "cost_usd": str(run.cost_usd),
+        "requests": run.requests,
+        "input_tokens": run.input_tokens,
+        "output_tokens": run.output_tokens,
+    }
+    if run.error:
+        details["error"] = run.error
+    record(
+        db,
+        actor_type=ActorType.AGENT,
+        actor_id=run.agent,
+        project_id=run.project_id,
+        action="run.finished",
+        subject_type="agent_run",
+        subject_id=str(run.id),
+        details=details,
+    )
+    db.commit()
+    return _outcome(run)
+
+
+def _copy_usage(run: AgentRun, usage: RunUsage) -> None:
+    run.cost_usd = rounded_cost(cost_of(usage, run.model))
+    run.requests = usage.requests
+    run.input_tokens = usage.input_tokens
+    run.output_tokens = usage.output_tokens
+    run.cache_write_tokens = usage.cache_write_tokens
+    run.cache_read_tokens = usage.cache_read_tokens
+
+
+def _describe(error: BaseException) -> str:
+    message = str(error) or type(error).__name__
+    return message[:ERROR_TEXT_LIMIT]
+
+
+def _outcome(run: AgentRun) -> RunOutcome:
+    return RunOutcome(
+        run_id=run.id, status=run.status, output=run.result, cost_usd=run.cost_usd, error=run.error
+    )

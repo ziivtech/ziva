@@ -19,6 +19,7 @@ import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from pydantic_ai import models  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -27,6 +28,9 @@ from app.auth.service import create_ceo  # noqa: E402
 from app.clock import utcnow  # noqa: E402
 from app.db import get_engine, get_session  # noqa: E402
 from app.main import app  # noqa: E402
+
+# Tests never call a real model: any request to a provider fails instead of costing money.
+models.ALLOW_MODEL_REQUESTS = False
 
 ALEMBIC_INI = os.path.join(os.path.dirname(__file__), "..", "alembic.ini")
 APP_ORIGIN = "http://localhost:3000"
@@ -100,3 +104,8 @@ def signed_in(client: TestClient, ceo: Ceo) -> TestClient:
     response = client.post("/api/auth/login", json=body)
     assert response.status_code == 200, response.text
     return client
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"

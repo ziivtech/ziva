@@ -29,6 +29,7 @@ Run from the repository root.
 | Backend types | `docker compose run --rm backend mypy` |
 | Apply migrations | `docker compose run --rm backend alembic upgrade head` (also runs when the backend starts) |
 | New migration | `docker compose run --rm backend alembic revision -m "describe change"` |
+| Check the Anthropic key with one tiny real call (costs under $0.01) | `docker compose run --rm backend python -m app.orchestration.check --project "Project name"` |
 | Frontend lint | `cd frontend && npm run lint` |
 | Frontend types | `cd frontend && npm run typecheck` |
 | Frontend unit tests | `cd frontend && npm test` |
