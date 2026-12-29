@@ -19,6 +19,8 @@ Run from the repository root.
 | Backend lint | `docker compose run --rm backend ruff check .` |
 | Backend format check | `docker compose run --rm backend ruff format --check .` |
 | Backend types | `docker compose run --rm backend mypy` |
+| Apply migrations | `docker compose run --rm backend alembic upgrade head` (also runs when the backend starts) |
+| New migration | `docker compose run --rm backend alembic revision -m "describe change"` |
 | Frontend lint | `cd frontend && npm run lint` |
 | Frontend build | `cd frontend && npm run build` |
 | Stop | `docker compose down` (add `-v` to wipe the database) |
