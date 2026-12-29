@@ -1,0 +1,20 @@
+"""ZIVA backend entry point."""
+
+import psycopg
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+
+from app.config import Settings, get_settings
+
+app = FastAPI(title="ZIVA", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+
+@app.get("/api/health")
+def health(settings: Settings = Depends(get_settings)) -> JSONResponse:  # noqa: B008
+    """Report whether the API is up and can reach the database."""
+    try:
+        with psycopg.connect(settings.database_url.get_secret_value(), connect_timeout=3) as conn:
+            conn.execute("SELECT 1")
+    except psycopg.Error:
+        return JSONResponse({"status": "degraded", "database": "unreachable"}, status_code=503)
+    return JSONResponse({"status": "ok", "database": "ok"})

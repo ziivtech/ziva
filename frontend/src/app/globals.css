@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+/* ZIVA palette. Use these tokens; do not hard-code colours in components. */
+@theme inline {
+  --color-background: #051f20;
+  --color-panel: #0b2b26;
+  --color-border: #235347;
+  --color-accent: #8eb69b;
+  --color-text: #daf1de;
+  --font-sans: var(--font-montserrat), system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
