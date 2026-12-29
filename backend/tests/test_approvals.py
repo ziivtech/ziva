@@ -1,5 +1,6 @@
 """Approvals: only for the exact content shown, once, and within 24 hours."""
 
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -10,8 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.activity.models import AgentRun, RunStatus
 from app.approvals.models import Approval, ApprovalStatus
+from app.approvals.router import get_work_starter
 from app.audit.models import AuditEntry
 from app.clock import utcnow
+from app.main import app
 from app.planning.models import Objective, ObjectiveStatus, Plan, Task, TaskStatus
 from app.planning.schema import PlanDraft
 from app.planning.service import create_objective, project_status_text, save_plan
@@ -19,6 +22,16 @@ from app.projects.models import Project
 from app.projects.service import create_project
 from tests.conftest import Ceo
 from tests.test_planning import PLAN
+
+
+@pytest.fixture(autouse=True)
+def no_work_started() -> None:
+    """Approving starts the agents' work; that is tested in test_work, not here."""
+
+    async def start_nothing(_objective_id: uuid.UUID) -> None:
+        return None
+
+    app.dependency_overrides[get_work_starter] = lambda: start_nothing
 
 
 @pytest.fixture

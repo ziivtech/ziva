@@ -17,12 +17,14 @@ from app.planning.router import router as planning_router
 from app.planning.workflow import start_unstarted_planning
 from app.projects.router import router as projects_router
 from app.security import require_same_origin
+from app.work.workflow import start_unstarted_work
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     launch_workflows(get_settings())
     await start_unstarted_planning()
+    await start_unstarted_work()
     try:
         yield
     finally:

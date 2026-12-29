@@ -7,10 +7,10 @@ import { ApiError } from "@/lib/api";
 import { formatTime } from "@/lib/chat";
 import { PlanDecision } from "@/components/approvals/plan-decision";
 import { PlanDetails } from "@/components/objectives/plan-details";
-import { objectivesApi, STATUS_LABELS, type Objective } from "@/lib/objectives";
+import { formatCost, isInProgress, objectivesApi, STATUS_LABELS, type Objective } from "@/lib/objectives";
 
 const MAX_LENGTH = 2000;
-// While ZIVA is drafting, the list is checked again this often, to show the plan when it is saved.
+// While ZIVA plans or the agents work, the list is checked again this often to show progress.
 const REFRESH_MS = 3000;
 
 export function ObjectivesPanel({ projectId }: { projectId: string }) {
@@ -36,12 +36,12 @@ export function ObjectivesPanel({ projectId }: { projectId: string }) {
     void load();
   }, [load]);
 
-  const drafting = objectives?.some((objective) => objective.status === "planning") ?? false;
+  const inProgress = objectives?.some((objective) => isInProgress(objective.status)) ?? false;
   useEffect(() => {
-    if (!drafting) return;
+    if (!inProgress) return;
     const timer = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [drafting, load]);
+  }, [inProgress, load]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -113,10 +113,15 @@ function ObjectiveItem({ projectId, objective, onChanged }: ItemProps) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="break-words font-medium">{objective.text}</p>
         <span className="shrink-0 self-start rounded-full border border-border px-3 py-0.5 text-xs text-accent">
-          {STATUS_LABELS[objective.status]}
+          {objective.status === "failed" && !plan ? "Planning failed" : STATUS_LABELS[objective.status]}
         </span>
       </div>
-      <p className="mt-1 text-xs text-text/60">Set {formatTime(objective.created_at)}</p>
+      <p className="mt-1 text-xs text-text/60">
+        Set {formatTime(objective.created_at)}
+        {objective.total_cost_usd && Number(objective.total_cost_usd) > 0 && (
+          <> · Cost so far {formatCost(objective.total_cost_usd)}</>
+        )}
+      </p>
       {objective.error && (
         <div className="mt-3">
           <ErrorNote>{objective.error}</ErrorNote>

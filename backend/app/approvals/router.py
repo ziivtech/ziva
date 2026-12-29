@@ -1,13 +1,14 @@
 """The approvals page, and the CEO's decisions."""
 
 import uuid
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.approvals.models import Approval, ApprovalStatus
+from app.approvals.models import Approval, ApprovalKind, ApprovalStatus
 from app.approvals.service import ApprovalError, Decision, decide, expire_overdue
 from app.auth.dependencies import CurrentUser, DbSession
 from app.clock import utcnow
@@ -15,11 +16,19 @@ from app.planning.models import Objective
 from app.planning.service import objective_data, objective_views
 from app.projects.dependencies import CurrentProject
 from app.projects.models import Project
+from app.work.workflow import start_work
 
 router = APIRouter(tags=["approvals"])
 
 # Decided approvals shown under "Decided", newest first.
 RECENT_DECIDED = 20
+
+WorkStarter = Callable[[uuid.UUID], Awaitable[object]]
+
+
+def get_work_starter() -> WorkStarter:
+    """Tests replace this, so they can check a decision without the agents running."""
+    return start_work
 
 
 class DecisionIn(BaseModel):
@@ -50,12 +59,13 @@ def list_approvals(_user: CurrentUser, db: DbSession) -> list[dict[str, Any]]:
 
 
 @router.post("/api/projects/{project_id}/approvals/{approval_id}/decision")
-def decide_approval(
+async def decide_approval(
     approval_id: uuid.UUID,
     body: DecisionIn,
     project: CurrentProject,
     user: CurrentUser,
     db: DbSession,
+    start: Annotated[WorkStarter, Depends(get_work_starter)],
 ) -> dict[str, Any]:
     try:
         approval = decide(
@@ -72,6 +82,9 @@ def decide_approval(
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
     if approval is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Approval not found.")
+    approved = approval.status == ApprovalStatus.APPROVED
+    if approved and approval.kind == ApprovalKind.PLAN and approval.objective_id is not None:
+        await start(approval.objective_id)
     return approval_data(db, approval)
 
 

@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.activity.models import AgentRun
@@ -15,7 +15,7 @@ from app.approvals.service import content_hash, request_approval
 from app.audit.models import ActorType
 from app.audit.service import record
 from app.auth.models import User
-from app.planning.models import Objective, ObjectiveStatus, Plan, Task, TaskStatus
+from app.planning.models import Document, Objective, ObjectiveStatus, Plan, Task, TaskStatus
 from app.planning.schema import PlanDraft
 from app.projects.models import Project
 
@@ -145,7 +145,10 @@ class ObjectiveView:
     plan: Plan | None
     tasks: list[Task] = field(default_factory=list)
     approval: Approval | None = None
+    # What drafting the plan cost, and what everything for this objective has cost so far.
     cost_usd: Decimal | None = None
+    total_cost_usd: Decimal = Decimal(0)
+    documents: dict[uuid.UUID, Document] = field(default_factory=dict)
 
 
 def list_objectives(
@@ -186,6 +189,17 @@ def objective_views(db: Session, objectives: list[Objective]) -> list[ObjectiveV
             select(AgentRun).where(AgentRun.id.in_([plan.run_id for plan in plans.values()]))
         )
     }
+    totals: dict[uuid.UUID | None, Decimal] = {
+        objective_id: total
+        for objective_id, total in db.execute(
+            select(AgentRun.objective_id, func.sum(AgentRun.cost_usd))
+            .where(AgentRun.objective_id.in_(ids))
+            .group_by(AgentRun.objective_id)
+        )
+    }
+    documents: dict[uuid.UUID, dict[uuid.UUID, Document]] = {}
+    for document in db.scalars(select(Document).where(Document.objective_id.in_(ids))):
+        documents.setdefault(document.objective_id, {})[document.task_id] = document
     return [
         ObjectiveView(
             objective=objective,
@@ -193,6 +207,8 @@ def objective_views(db: Session, objectives: list[Objective]) -> list[ObjectiveV
             tasks=tasks.get(objective.id, []),
             approval=approvals.get(objective.id),
             cost_usd=_plan_cost(plans.get(objective.id), runs),
+            total_cost_usd=totals.get(objective.id) or Decimal(0),
+            documents=documents.get(objective.id, {}),
         )
         for objective in objectives
     ]
@@ -228,10 +244,14 @@ def _status_words(view: ObjectiveView) -> str:
     if status == ObjectiveStatus.PLANNING:
         return "ZIVA is drafting the plan."
     if status == ObjectiveStatus.FAILED:
-        return "planning failed."
+        return "it failed: " + (view.objective.error or "see the project page.")
     if status == ObjectiveStatus.AWAITING_APPROVAL:
         pending = view.approval is not None and view.approval.status == ApprovalStatus.PENDING
         return "plan drafted, waiting for the CEO's approval." if pending else "plan drafted."
+    if status == ObjectiveStatus.WORKING:
+        return "the CEO approved the plan and the agents are doing the tasks."
+    if status == ObjectiveStatus.DONE:
+        return "every task is done and its document written."
     if status == ObjectiveStatus.REJECTED:
         return "the CEO rejected the plan."
     if status == ObjectiveStatus.EXPIRED:
@@ -247,6 +267,7 @@ def objective_data(view: ObjectiveView) -> dict[str, Any]:
         "status": objective.status,
         "error": objective.error,
         "created_at": objective.created_at.isoformat(),
+        "total_cost_usd": str(view.total_cost_usd),
         "plan": None
         if plan is None
         else {
@@ -262,6 +283,8 @@ def objective_data(view: ObjectiveView) -> dict[str, Any]:
                     "done_when": task.done_when,
                     "depends_on": task.depends_on,
                     "status": task.status,
+                    "error": task.error,
+                    "document": _document_data(view.documents.get(task.id)),
                 }
                 for task in view.tasks
             ],
@@ -275,4 +298,15 @@ def objective_data(view: ObjectiveView) -> dict[str, Any]:
             # Sent back with the decision, so it applies only to the plan that was shown.
             "content_hash": approval.content_hash,
         },
+    }
+
+
+def _document_data(document: Document | None) -> dict[str, Any] | None:
+    if document is None:
+        return None
+    return {
+        "id": str(document.id),
+        "title": document.title,
+        "content": document.content,
+        "created_at": document.created_at.isoformat(),
     }

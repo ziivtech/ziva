@@ -15,6 +15,9 @@ class ObjectiveStatus(StrEnum):
     PLANNING = "planning"
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
+    # The agents are doing the approved tasks.
+    WORKING = "working"
+    DONE = "done"
     REJECTED = "rejected"
     # The CEO did not decide within the approval's lifetime.
     EXPIRED = "expired"
@@ -71,4 +74,21 @@ class Task(Base):
     done_when: Mapped[str] = mapped_column(Text)
     depends_on: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=list)
     status: Mapped[TaskStatus] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Document(Base):
+    """What an agent wrote for a task. One per task, written when the task is done."""
+
+    __tablename__ = "documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    objective_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("objectives.id"))
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id"))
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id"))
+    agent: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -121,6 +121,69 @@ describe("ObjectivesPanel", () => {
     );
   });
 
+    it("shows the agents' progress, their documents and the cost so far", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const tasks = planned.plan!.tasks;
+    const working: Objective = {
+      ...planned,
+      status: "working",
+      total_cost_usd: "0.3100",
+      approval: { ...planned.approval!, status: "approved" },
+      plan: {
+        ...planned.plan!,
+        tasks: [
+          {
+            ...tasks[0],
+            status: "done",
+            document: { id: "doc-1", title: "Requirements", content: "## Must\n\n- SMS reminders", created_at: "" },
+          },
+          { ...tasks[1], status: "running" },
+        ],
+      },
+    };
+    const done: Objective = {
+      ...working,
+      status: "done",
+      plan: { ...working.plan!, tasks: [working.plan!.tasks[0], { ...tasks[1], status: "done" }] },
+    };
+    let calls = 0;
+    fakeApi({ [`GET ${PATH}`]: () => ({ body: [calls++ === 0 ? working : done] }) });
+    render(<ObjectivesPanel projectId={ID} />);
+
+    expect(await screen.findByText("Agents at work")).toBeInTheDocument();
+    expect(screen.getByText(/Cost so far \$0\.31/)).toBeInTheDocument();
+    expect(screen.getByText("Working on it")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve plan" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Read the document: Requirements"));
+    expect(screen.getByRole("heading", { name: "Must" })).toBeInTheDocument();
+    expect(screen.getByText("SMS reminders")).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(await screen.findByText("Done", { selector: "span.rounded-full" })).toBeInTheDocument();
+  });
+
+  it("shows why a task failed", async () => {
+    const tasks = planned.plan!.tasks;
+    const stopped: Objective = {
+      ...planned,
+      status: "failed",
+      error: "0 of 2 tasks finished. See the tasks for why.",
+      plan: {
+        ...planned.plan!,
+        tasks: [
+          { ...tasks[0], status: "failed", error: "The run ended as limit_reached without a document." },
+          { ...tasks[1], status: "cancelled", error: "Task 1, which this task needs, did not finish." },
+        ],
+      },
+    };
+    fakeApi({ [`GET ${PATH}`]: { body: [stopped] } });
+    render(<ObjectivesPanel projectId={ID} />);
+
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+    expect(screen.getByText("Task 1, which this task needs, did not finish.")).toBeInTheDocument();
+    expect(screen.getByText("Cancelled")).toBeInTheDocument();
+  });
+
     it("shows why planning failed", async () => {
     const failed = { ...planning, status: "failed" as const, error: "ANTHROPIC_API_KEY is not set in .env." };
     fakeApi({ [`GET ${PATH}`]: { body: [failed] } });
