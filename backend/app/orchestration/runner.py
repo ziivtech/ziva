@@ -6,13 +6,14 @@ If not even a short answer fits, the run stops without calling the model again.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic_ai import Agent, RunContext
+from pydantic import BaseModel
+from pydantic_ai import Agent, NativeOutput, RunContext
 from pydantic_ai.exceptions import AgentRunError, ContentFilterError, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ToolCallPart
 from pydantic_ai.models import Model
@@ -64,6 +65,10 @@ class RunOutcome:
     output: str | None
     cost_usd: Decimal
     error: str | None
+
+
+# Receives each piece of reply text as the model writes it.
+TextListener = Callable[[str], Awaitable[None]]
 
 
 class CostLimitReachedError(Exception):
@@ -121,6 +126,8 @@ async def run_named_agent(
     objective_id: uuid.UUID | None = None,
     task_id: uuid.UUID | None = None,
     tools: ToolRegistry | None = None,
+    on_text: TextListener | None = None,
+    output_type: type[BaseModel] | None = None,
 ) -> RunOutcome:
     """Run an agent with its instructions from the agents/ folder.
 
@@ -140,7 +147,15 @@ async def run_named_agent(
         objective_id=objective_id,
         task_id=task_id,
     )
-    return await run_agent(db, request, model=model, settings=settings, tools=tools)
+    return await run_agent(
+        db,
+        request,
+        model=model,
+        settings=settings,
+        tools=tools,
+        on_text=on_text,
+        output_type=output_type,
+    )
 
 
 async def run_agent(
@@ -151,7 +166,15 @@ async def run_agent(
     settings: Settings,
     tools: ToolRegistry | None = None,
     now: datetime | None = None,
+    on_text: TextListener | None = None,
+    output_type: type[BaseModel] | None = None,
 ) -> RunOutcome:
+    """Run an agent within its limits and record the run.
+
+    With `on_text`, model replies are streamed: each piece of text is passed on as it arrives.
+    With `output_type`, the model must answer with data of that shape (using the provider's
+    structured output), and the outcome's output is that data as JSON.
+    """
     run = _start_run(db, request, model.model_name, settings, now or utcnow())
     if run.status == RunStatus.BUDGET_REFUSED:
         return _outcome(run)
@@ -165,7 +188,12 @@ async def run_agent(
         tracker.model_cost,
     )
     offered = gateway.offered()
-    agent: Agent[None, str] = Agent(model, instructions=request.instructions, tools=gateway.tools())
+    agent: Agent[None, Any] = Agent(
+        model,
+        instructions=request.instructions,
+        tools=gateway.tools(),
+        output_type=NativeOutput(output_type) if output_type else str,
+    )
     guard = CostGuard(
         settings, model.model_name, run.cost_limit_usd, request.instructions, tracker.spend
     )
@@ -180,12 +208,16 @@ async def run_agent(
             timeout=settings.run_timeout_seconds,
         ) as agent_run:
             async for node in agent_run:
+                if on_text is not None and Agent.is_model_request_node(node):
+                    async with node.stream(agent_run.ctx) as stream:
+                        async for piece in stream.stream_text(delta=True, debounce_by=None):
+                            await on_text(piece)
                 tracker.usage = agent_run.usage
                 _save_usage(db, run, tracker)
                 if Agent.is_call_tools_node(node):
                     _refuse_tools_not_offered(gateway, node.model_response.parts, offered)
             tracker.usage = agent_run.usage
-            output = agent_run.result.output if agent_run.result else None
+            output = _as_text(agent_run.result.output) if agent_run.result else None
     except (CostLimitReachedError, UsageLimitExceeded, TimeoutError) as error:
         return _finish_run(db, run, tracker, RunStatus.LIMIT_REACHED, error=error)
     except ContentFilterError as error:
@@ -336,6 +368,10 @@ def _copy_usage(run: AgentRun, tracker: RunTracker) -> None:
     run.output_tokens = usage.output_tokens
     run.cache_write_tokens = usage.cache_write_tokens
     run.cache_read_tokens = usage.cache_read_tokens
+
+
+def _as_text(output: object) -> str:
+    return output.model_dump_json() if isinstance(output, BaseModel) else str(output)
 
 
 def _describe(error: BaseException) -> str:

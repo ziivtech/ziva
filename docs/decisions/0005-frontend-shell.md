@@ -11,7 +11,7 @@
 - **Two layers of sign-in checking:**
   1. `src/proxy.ts` (Next.js 16's name for middleware) sends visitors with no session cookie straight to `/sign-in?next=…`. It only checks that the cookie exists.
   2. `SessionProvider` asks the backend `/api/auth/me`. If the session is not valid, it goes to sign-in, and the backend deletes the stale cookie, so the redirect cannot loop.
-  3. The signed-in layout always renders the page (Next.js 16 must be able to render every segment, or it cannot check instant navigation). Each page wraps its content in `<SignedIn>`, which shows "Checking your session�" until the backend answers.
+  3. The signed-in layout always renders the page (Next.js 16 must be able to render every segment, or it cannot check instant navigation). Each page wraps its content in `<SignedIn>`, which shows "Checking your session…" until the backend answers.
 - Client code that reads the address (`usePathname`, `useParams`) sits inside `<Suspense>`, with a fallback that shows the same content without the address-dependent detail.
 - **After sign-in, only in-app paths are followed** (`safeNextPath`), so a crafted link cannot send the CEO to another site.
 - **Design tokens** live in `globals.css`: `background`, `panel`, `border`, `accent`, `text`, Montserrat. Components use these names, never raw colours. Shared pieces live in `src/components/ui.tsx`.

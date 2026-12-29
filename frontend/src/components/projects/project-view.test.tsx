@@ -17,6 +17,8 @@ describe("ProjectView", () => {
           created_at: "2026-12-29T10:00:00Z",
         },
       },
+      [`GET /api/projects/${ID}/chat/messages`]: { body: [] },
+      [`GET /api/projects/${ID}/objectives`]: { body: [] },
     });
     render(<ProjectView projectId={ID} />);
 

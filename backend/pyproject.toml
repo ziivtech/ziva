@@ -15,6 +15,7 @@ dependencies = [
     "cryptography~=51.0.1",
     "qrcode~=8.3.1",
     "pydantic-ai-slim[anthropic]~=2.85.0",
+    "dbos~=3.9.0",
 ]
 
 [project.optional-dependencies]

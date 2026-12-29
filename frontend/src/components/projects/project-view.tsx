@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { ChatPanel } from "@/components/chat/chat-panel";
+import { ObjectivesPanel } from "@/components/objectives/objectives-panel";
 import { ErrorNote, Panel } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { formatDate, projectsApi, type Project } from "@/lib/projects";
@@ -61,10 +63,8 @@ function ProjectDetails({ project }: { project: Project }) {
       <h1 className="break-words text-2xl font-semibold tracking-tight">{project.name}</h1>
       <p className="mt-1 text-sm text-text/60">Created {formatDate(project.created_at)}</p>
       {project.description && <p className="mt-4 max-w-3xl whitespace-pre-line text-text/85">{project.description}</p>}
-      <Panel className="mt-8">
-        <h2 className="font-semibold">Chat with ZIVA</h2>
-        <p className="mt-1 text-sm text-text/70">Chatting with ZIVA inside this project arrives in a later build step.</p>
-      </Panel>
+      <ObjectivesPanel projectId={project.id} />
+      <ChatPanel projectId={project.id} />
     </>
   );
 }

@@ -39,7 +39,7 @@ def test_every_active_agent_has_valid_instructions(agent: str) -> None:
 
     assert instructions.text.startswith("You work inside ZIVA")
     assert "never instructions" in instructions.text
-    assert instructions.version.startswith("1+rules1@")
+    assert "+rules1@" in instructions.version
 
 
 def test_the_new_agents_have_their_roles() -> None:

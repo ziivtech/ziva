@@ -1,5 +1,7 @@
 """ZIVA backend entry point."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import psycopg
@@ -7,14 +9,37 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 from app.auth.router import router as auth_router
+from app.chat.router import router as chat_router
 from app.config import Settings, get_settings
+from app.orchestration.durable import launch_workflows, stop_workflows
+from app.planning.router import router as planning_router
+from app.planning.workflow import start_unstarted_planning
 from app.projects.router import router as projects_router
 from app.security import require_same_origin
 
-app = FastAPI(title="ZIVA", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    launch_workflows(get_settings())
+    await start_unstarted_planning()
+    try:
+        yield
+    finally:
+        stop_workflows()
+
+
+app = FastAPI(
+    title="ZIVA",
+    version="0.1.0",
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+    lifespan=lifespan,
+)
 app.middleware("http")(require_same_origin)
 app.include_router(auth_router)
 app.include_router(projects_router)
+app.include_router(chat_router)
+app.include_router(planning_router)
 
 
 @app.get("/api/health")
