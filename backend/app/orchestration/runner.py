@@ -6,14 +6,15 @@ If not even a short answer fits, the run stops without calling the model again.
 """
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import AgentRunError, ContentFilterError, UsageLimitExceeded
-from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
@@ -25,6 +26,8 @@ from app.audit.service import record
 from app.budgets.service import allowance_for, lock_budgets
 from app.clock import utcnow
 from app.config import Settings
+from app.gateway.service import Gateway, RunSpend
+from app.gateway.tools import ToolRegistry, default_registry
 from app.llm.adapter import request_settings
 from app.llm.prices import (
     PRICE_TABLE_VERSION,
@@ -67,6 +70,21 @@ class CostLimitReachedError(Exception):
 
 
 @dataclass
+class RunTracker:
+    """What one run has used so far: model tokens, and money spent by its tools."""
+
+    model_name: str
+    usage: RunUsage = field(default_factory=RunUsage)
+    spend: RunSpend = field(default_factory=RunSpend)
+
+    def model_cost(self) -> Decimal:
+        return cost_of(self.usage, self.model_name)
+
+    def total_cost(self) -> Decimal:
+        return self.model_cost() + self.spend.tools_usd
+
+
+@dataclass
 class CostGuard:
     """Works out each request's `max_tokens` from the money this run has left."""
 
@@ -74,9 +92,11 @@ class CostGuard:
     model_name: str
     cost_limit: Decimal
     instructions: str
+    spend: RunSpend
 
     def settings_for(self, ctx: RunContext[None]) -> ModelSettings:
-        left = self.cost_limit - cost_of(ctx.usage, self.model_name) - self._input_estimate(ctx)
+        spent = cost_of(ctx.usage, self.model_name) + self.spend.tools_usd
+        left = self.cost_limit - spent - self._input_estimate(ctx)
         affordable = tokens_affordable(left, price_for(self.model_name).output)
         if affordable < MIN_USEFUL_OUTPUT_TOKENS:
             raise CostLimitReachedError(f"Cost limit of ${self.cost_limit} reached.")
@@ -95,18 +115,29 @@ async def run_agent(
     *,
     model: Model,
     settings: Settings,
+    tools: ToolRegistry | None = None,
     now: datetime | None = None,
 ) -> RunOutcome:
     run = _start_run(db, request, model.model_name, settings, now or utcnow())
     if run.status == RunStatus.BUDGET_REFUSED:
         return _outcome(run)
 
-    agent: Agent[None, str] = Agent(model, instructions=request.instructions)
-    guard = CostGuard(settings, model.model_name, run.cost_limit_usd, request.instructions)
+    tracker = RunTracker(model.model_name)
+    gateway = Gateway(
+        db,
+        run,
+        tools if tools is not None else default_registry(settings),
+        tracker.spend,
+        tracker.model_cost,
+    )
+    offered = gateway.offered()
+    agent: Agent[None, str] = Agent(model, instructions=request.instructions, tools=gateway.tools())
+    guard = CostGuard(
+        settings, model.model_name, run.cost_limit_usd, request.instructions, tracker.spend
+    )
     limits = UsageLimits(
         request_limit=settings.run_max_requests, tool_calls_limit=settings.run_max_tool_calls
     )
-    usage = RunUsage()
     try:
         async with agent.iter(
             request.prompt,
@@ -114,22 +145,31 @@ async def run_agent(
             usage_limits=limits,
             timeout=settings.run_timeout_seconds,
         ) as agent_run:
-            async for _node in agent_run:
-                usage = agent_run.usage
-                _save_usage(db, run, usage)
-            usage = agent_run.usage
+            async for node in agent_run:
+                tracker.usage = agent_run.usage
+                _save_usage(db, run, tracker)
+                if Agent.is_call_tools_node(node):
+                    _refuse_tools_not_offered(gateway, node.model_response.parts, offered)
+            tracker.usage = agent_run.usage
             output = agent_run.result.output if agent_run.result else None
     except (CostLimitReachedError, UsageLimitExceeded, TimeoutError) as error:
-        return _finish_run(db, run, usage, RunStatus.LIMIT_REACHED, error=error)
+        return _finish_run(db, run, tracker, RunStatus.LIMIT_REACHED, error=error)
     except ContentFilterError as error:
-        return _finish_run(db, run, usage, RunStatus.MODEL_REFUSED, error=error)
+        return _finish_run(db, run, tracker, RunStatus.MODEL_REFUSED, error=error)
     except AgentRunError as error:
-        return _finish_run(db, run, usage, RunStatus.FAILED, error=error)
+        return _finish_run(db, run, tracker, RunStatus.FAILED, error=error)
     except Exception as error:
         # A bug, not an agent failure: record the run as failed, then let it surface.
-        _finish_run(db, run, usage, RunStatus.FAILED, error=error)
+        _finish_run(db, run, tracker, RunStatus.FAILED, error=error)
         raise
-    return _finish_run(db, run, usage, RunStatus.SUCCEEDED, output=output)
+    return _finish_run(db, run, tracker, RunStatus.SUCCEEDED, output=output)
+
+
+def _refuse_tools_not_offered(gateway: Gateway, parts: Sequence[object], offered: set[str]) -> None:
+    """Log calls to tools the agent was never given; the agent library answers them itself."""
+    for part in parts:
+        if isinstance(part, ToolCallPart) and part.tool_name not in offered:
+            gateway.refuse(part.tool_name, part.args_as_dict(), "This agent has no such tool.")
 
 
 def _start_run(
@@ -180,16 +220,16 @@ def _cheapest_useful_request(model_name: str) -> Decimal:
     return MIN_USEFUL_OUTPUT_TOKENS * price_for(model_name).output / Decimal(1_000_000)
 
 
-def _save_usage(db: Session, run: AgentRun, usage: RunUsage) -> None:
+def _save_usage(db: Session, run: AgentRun, tracker: RunTracker) -> None:
     """Store the spend so far, so a crash mid-run still leaves its real cost on record."""
-    _copy_usage(run, usage)
+    _copy_usage(run, tracker)
     db.commit()
 
 
 def _finish_run(
     db: Session,
     run: AgentRun,
-    usage: RunUsage,
+    tracker: RunTracker,
     status: RunStatus,
     *,
     output: str | None = None,
@@ -199,7 +239,7 @@ def _finish_run(
     run.result = output
     run.error = _describe(error) if error else None
     run.finished_at = utcnow()
-    _copy_usage(run, usage)
+    _copy_usage(run, tracker)
     details: dict[str, Any] = {
         "status": str(status),
         "cost_usd": str(run.cost_usd),
@@ -223,8 +263,9 @@ def _finish_run(
     return _outcome(run)
 
 
-def _copy_usage(run: AgentRun, usage: RunUsage) -> None:
-    run.cost_usd = rounded_cost(cost_of(usage, run.model))
+def _copy_usage(run: AgentRun, tracker: RunTracker) -> None:
+    usage = tracker.usage
+    run.cost_usd = rounded_cost(tracker.total_cost())
     run.requests = usage.requests
     run.input_tokens = usage.input_tokens
     run.output_tokens = usage.output_tokens

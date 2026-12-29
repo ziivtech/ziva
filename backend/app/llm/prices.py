@@ -41,6 +41,9 @@ PRICES: dict[str, ModelPrice] = {
     ),
 }
 
+# Anthropic's web search tool: $10 per 1,000 searches, on top of the tokens its results add.
+WEB_SEARCH_PRICE_USD = Decimal("0.01")
+
 # A model missing from the table is charged at the highest current Claude rates, cache reads
 # included, so budgets stay safe until its real prices are added.
 UNKNOWN_MODEL_PRICE = ModelPrice(
