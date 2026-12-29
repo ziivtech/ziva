@@ -2,6 +2,8 @@
 
 AGENT_TOOLS: dict[str, frozenset[str]] = {
     "nyansa": frozenset({"web_search"}),
+    "sika": frozenset({"web_search"}),
+    "dawuro": frozenset({"web_search"}),
 }
 
 

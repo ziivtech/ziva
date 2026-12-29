@@ -28,6 +28,7 @@ from app.clock import utcnow
 from app.config import Settings
 from app.gateway.service import Gateway, RunSpend
 from app.gateway.tools import ToolRegistry, default_registry
+from app.instructions.loader import InstructionsError, load_agent
 from app.llm.adapter import request_settings
 from app.llm.prices import (
     PRICE_TABLE_VERSION,
@@ -107,6 +108,39 @@ class CostGuard:
         chars = len(self.instructions) + len(ModelMessagesTypeAdapter.dump_json(ctx.messages))
         tokens = chars // CHARS_PER_TOKEN_ESTIMATE
         return Decimal(tokens) * price_for(self.model_name).input / Decimal(1_000_000)
+
+
+async def run_named_agent(
+    db: Session,
+    *,
+    agent: str,
+    project_id: uuid.UUID,
+    prompt: str,
+    model: Model,
+    settings: Settings,
+    objective_id: uuid.UUID | None = None,
+    task_id: uuid.UUID | None = None,
+    tools: ToolRegistry | None = None,
+) -> RunOutcome:
+    """Run an agent with its instructions from the agents/ folder.
+
+    If the instructions are missing or broken, the run is recorded as failed and the model
+    is never called: an agent never works from partial instructions.
+    """
+    try:
+        instructions = load_agent(settings.agents_dir, agent)
+    except InstructionsError as error:
+        return _record_unstartable(db, agent, project_id, model.model_name, error)
+    request = RunRequest(
+        project_id=project_id,
+        agent=agent,
+        agent_version=instructions.version,
+        instructions=instructions.text,
+        prompt=prompt,
+        objective_id=objective_id,
+        task_id=task_id,
+    )
+    return await run_agent(db, request, model=model, settings=settings, tools=tools)
 
 
 async def run_agent(
@@ -214,6 +248,37 @@ def _start_run(
     )
     db.commit()
     return run
+
+
+def _record_unstartable(
+    db: Session, agent: str, project_id: uuid.UUID, model_name: str, error: InstructionsError
+) -> RunOutcome:
+    now = utcnow()
+    run = AgentRun(
+        project_id=project_id,
+        agent=agent,
+        agent_version="unavailable",
+        model=model_name,
+        status=RunStatus.FAILED,
+        cost_limit_usd=Decimal(0),
+        price_version=PRICE_TABLE_VERSION,
+        error=f"Instructions unavailable: {_describe(error)}",
+        started_at=now,
+        finished_at=now,
+    )
+    db.add(run)
+    db.flush()
+    record(
+        db,
+        actor_type=ActorType.SYSTEM,
+        project_id=project_id,
+        action="run.instructions_unavailable",
+        subject_type="agent_run",
+        subject_id=str(run.id),
+        details={"agent": agent, "error": run.error},
+    )
+    db.commit()
+    return _outcome(run)
 
 
 def _cheapest_useful_request(model_name: str) -> Decimal:
