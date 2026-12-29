@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
@@ -26,6 +27,7 @@ class Settings(BaseSettings):
     login_lockout_minutes: int = 15
 
     # Agents
+    agents_dir: Path = Path("/agents")
     agent_model: str = "claude-opus-5-6"
     agent_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
