@@ -9,7 +9,7 @@ from decimal import ROUND_UP, Decimal
 
 from pydantic_ai.usage import UsageBase
 
-PRICE_TABLE_VERSION = "2026-12-10"
+PRICE_TABLE_VERSION = "2026-12-29"
 ONE_MILLION = Decimal(1_000_000)
 # Runs are stored with six decimal places; rounding up means a cost is never under-reported.
 COST_PLACES = Decimal("0.000001")
@@ -22,6 +22,9 @@ class ModelPrice:
     cache_write_5m: Decimal
     cache_write_1h: Decimal
     cache_read: Decimal
+    # Some models charge more for every token of a request whose prompt is over this size.
+    long_prompt_over: int | None = None
+    long_prompt: "ModelPrice | None" = None
 
 
 PRICES: dict[str, ModelPrice] = {
@@ -38,6 +41,21 @@ PRICES: dict[str, ModelPrice] = {
         cache_write_5m=Decimal("2.50"),
         cache_write_1h=Decimal("4"),
         cache_read=Decimal("0.10"),
+    ),
+    "claude-haiku-5-5": ModelPrice(
+        input=Decimal("0.10"),
+        output=Decimal("0.50"),
+        cache_write_5m=Decimal("0.125"),
+        cache_write_1h=Decimal("0.20"),
+        cache_read=Decimal("0.01"),
+        long_prompt_over=100_000,
+        long_prompt=ModelPrice(
+            input=Decimal("0.50"),
+            output=Decimal("2.50"),
+            cache_write_5m=Decimal("0.625"),
+            cache_write_1h=Decimal("1.00"),
+            cache_read=Decimal("0.05"),
+        ),
     ),
 }
 
@@ -67,9 +85,13 @@ def cost_of(usage: UsageBase, model_name: str) -> Decimal:
     """The exact cost of the tokens in `usage`.
 
     Pydantic AI's input count includes cached tokens; Anthropic bills those at their own
-    rates, so they are taken out of the plain input count first.
+    rates, so they are taken out of the plain input count first. For a model with a long-prompt
+    rate, `usage` summed over several requests may pass the threshold when no single request
+    did; it is then priced high, which over-reports and never under-reports.
     """
     price = price_for(model_name)
+    if price.long_prompt and price.long_prompt_over and usage.input_tokens > price.long_prompt_over:
+        price = price.long_prompt
     one_hour_writes = usage.details.get("ephemeral_1h_input_tokens", 0)
     cache_write_1h = min(one_hour_writes, usage.cache_write_tokens)
     cache_write_5m = usage.cache_write_tokens - cache_write_1h

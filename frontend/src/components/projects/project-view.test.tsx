@@ -32,6 +32,6 @@ describe("ProjectView", () => {
     render(<ProjectView projectId={ID} />);
 
     expect(await screen.findByRole("heading", { name: "Project not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "← All projects" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "← All projects" })).toHaveAttribute("href", "/projects");
   });
 });

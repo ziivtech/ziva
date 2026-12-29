@@ -6,7 +6,7 @@ import { AppShell } from "@/components/app-shell";
 
 const signOut = vi.fn().mockResolvedValue(undefined);
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/projects" }));
 vi.mock("@/lib/session", () => ({
   useSession: () => ({ user: { email: "ceo@ziiv.example" }, signOut }),
 }));

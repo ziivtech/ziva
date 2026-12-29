@@ -19,6 +19,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.activity.models import AgentRun, RunStatus
@@ -311,6 +312,48 @@ def _record_unstartable(
     )
     db.commit()
     return _outcome(run)
+
+
+def close_interrupted_runs(
+    db: Session,
+    *,
+    project_id: uuid.UUID,
+    agent: str,
+    objective_id: uuid.UUID,
+    task_id: uuid.UUID | None,
+) -> int:
+    """Close runs of this piece of work that a server stop cut off, before trying it again.
+
+    Call this only from a durable workflow step: DBOS runs a workflow on one server at a time,
+    so a run still marked as running here cannot really be running. The cost it had reached
+    stays on record; without this, its full limit would stay reserved until it timed out.
+    """
+    same_task = AgentRun.task_id == task_id if task_id else AgentRun.task_id.is_(None)
+    interrupted = db.scalars(
+        select(AgentRun).where(
+            AgentRun.project_id == project_id,
+            AgentRun.agent == agent,
+            AgentRun.objective_id == objective_id,
+            same_task,
+            AgentRun.status == RunStatus.RUNNING,
+        )
+    ).all()
+    for run in interrupted:
+        run.status = RunStatus.FAILED
+        run.error = "Interrupted: the server stopped during this run."
+        run.finished_at = utcnow()
+        record(
+            db,
+            actor_type=ActorType.SYSTEM,
+            project_id=project_id,
+            action="run.interrupted",
+            subject_type="agent_run",
+            subject_id=str(run.id),
+            details={"cost_usd": str(run.cost_usd)},
+        )
+    if interrupted:
+        db.commit()
+    return len(interrupted)
 
 
 def _cheapest_useful_request(model_name: str) -> Decimal:

@@ -21,7 +21,8 @@ def audit_actions(db: Session) -> list[str]:
 
 
 def failure_reasons(db: Session) -> list[str]:
-    entries = db.scalars(select(AuditEntry).where(AuditEntry.action == "auth.login_failed"))
+    query = select(AuditEntry).where(AuditEntry.action == "auth.login_failed")
+    entries = db.scalars(query.order_by(AuditEntry.id))
     return [entry.details["reason"] for entry in entries]
 
 

@@ -35,6 +35,18 @@ class FakeSearcher:
         return SearchFindings(text=self.text, cost_usd=Decimal("0.02"), searches=1)
 
 
+class CostlySearcher:
+    """Takes a moment, so searches asked for together really run side by side."""
+
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    async def search(self, query: str) -> SearchFindings:
+        self.queries.append(query)
+        await asyncio.sleep(0.05)
+        return SearchFindings(text="Source: example.org.", cost_usd=Decimal("0.20"), searches=1)
+
+
 class FailingSearcher:
     async def search(self, query: str) -> SearchFindings:
         raise ConnectionError("search service unreachable")
@@ -199,6 +211,25 @@ async def test_a_call_the_budget_cannot_cover_is_not_run(
     assert searcher.queries == []
     [call] = tool_calls(db_session, outcome)
     assert call.status == ToolCallStatus.LIMIT_REACHED
+
+
+async def test_searches_asked_for_together_cannot_overspend_the_run(
+    db_session: Session, project: Project
+) -> None:
+    # A real run asked for seven searches in one reply; each started before any had a cost.
+    searcher = CostlySearcher()
+    together = tuple(search(f"query {number}") for number in range(4))
+    model = FakeModel([together, "done"])
+    tools = registry_with(searcher, reserve_usd=Decimal("0.20"))
+
+    outcome = await run_as("nyansa", db_session, project, model, tools)
+
+    # $0.50 less the first request's $0.008 leaves room for two $0.20 reserves, not four.
+    assert len(searcher.queries) == 2
+    statuses = sorted(str(call.status) for call in tool_calls(db_session, outcome))
+    assert statuses == ["limit_reached", "limit_reached", "succeeded", "succeeded"]
+    run = db_session.get(AgentRun, outcome.run_id)
+    assert run is not None and run.cost_usd <= run.cost_limit_usd
 
 
 async def test_a_failing_tool_is_logged_and_the_run_continues(

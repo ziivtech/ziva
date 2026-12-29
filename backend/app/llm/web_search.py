@@ -1,4 +1,4 @@
-"""Web search, done by a separate small Anthropic request that uses Anthropic's search tool.
+"""Web search, done by a separate small request to a low-cost model with Anthropic's search tool.
 
 The searching agent never sees raw pages: it gets back a short list of sources, which the
 gateway marks as untrusted. This keeps each search behind the gateway and its cost bounded.
@@ -54,7 +54,7 @@ class AnthropicWebSearcher:
         container: str | None = None
         for _ in range(MAX_CONTINUATIONS + 1):
             response = await client.messages.create(
-                model=self.settings.agent_model,
+                model=self.settings.search_model,
                 max_tokens=MAX_OUTPUT_TOKENS,
                 system=SEARCH_INSTRUCTIONS,
                 messages=messages,
@@ -62,11 +62,14 @@ class AnthropicWebSearcher:
                 output_config={"effort": "low"},
                 container=container or omit,
             )
-            cost += _response_cost(response, self.settings.agent_model)
+            cost += _response_cost(response, self.settings.search_model)
             searches += _searches_in(response)
             texts += [block.text for block in response.content if block.type == "text"]
             if response.container is not None:
                 container = response.container.id
+            if response.stop_reason == "refusal":
+                texts.append("The search was declined, so no sources were found.")
+                break
             if response.stop_reason != "pause_turn":
                 break
             messages.append({"role": "assistant", "content": response.content})

@@ -74,5 +74,5 @@ export function isInProgress(status: ObjectiveStatus): boolean {
 /** Costs are tiny, so show enough digits for them not to read as zero. */
 export function formatCost(usd: string): string {
   const amount = Number(usd);
-  return amount < 0.01 ? `$${amount.toFixed(4)}` : `$${amount.toFixed(2)}`;
+  return amount > 0 && amount < 0.01 ? `$${amount.toFixed(4)}` : `$${amount.toFixed(2)}`;
 }

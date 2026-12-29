@@ -35,7 +35,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <Link href="/" className="text-sm text-accent hover:underline">
+      <Link href="/projects" className="text-sm text-accent hover:underline">
         ← All projects
       </Link>
       <div className="mt-4">

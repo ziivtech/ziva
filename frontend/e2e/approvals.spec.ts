@@ -70,7 +70,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 
 test("the approvals page shows what waits and records the decision", async ({ page }, testInfo) => {
   const sentDecision = await fakeApprovalsApi(page);
-  await page.goto("/");
+  await page.goto("/projects");
   const menu = page.getByRole("button", { name: "Menu" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Approvals" }).first().click();

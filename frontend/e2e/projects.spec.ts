@@ -42,7 +42,7 @@ test.beforeEach(async ({ page, baseURL }) => {
 
 test("the project list shows every project and fits the screen", async ({ page }, testInfo) => {
   await fakeProjectsApi(page, [FEES, PORTAL]);
-  await page.goto("/");
+  await page.goto("/projects");
 
   const list = page.getByRole("list", { name: "Projects" });
   await expect(list.getByRole("link")).toHaveCount(2);
@@ -53,7 +53,7 @@ test("the project list shows every project and fits the screen", async ({ page }
 
 test("creating a project opens its page", async ({ page }, testInfo) => {
   await fakeProjectsApi(page, []);
-  await page.goto("/");
+  await page.goto("/projects");
   await expect(page.getByText("No projects yet.")).toBeVisible();
 
   await page.getByRole("button", { name: "New project" }).click();

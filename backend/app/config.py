@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     agents_dir: Path = Path("/agents")
     agent_model: str = "claude-opus-5-6"
     agent_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    # Reads the web pages a search finds and lists the sources; the agents still think and write
+    # with agent_model. Reading pages is most of a search's cost.
+    search_model: str = "claude-haiku-5-5"
 
     # Spending limits in US dollars, enforced before and during every agent run
     budget_task_usd: Decimal = Decimal("0.50")

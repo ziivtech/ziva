@@ -8,6 +8,7 @@ import psycopg
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
+from app.activity.router import router as activity_router
 from app.approvals.router import router as approvals_router
 from app.auth.router import router as auth_router
 from app.chat.router import router as chat_router
@@ -44,6 +45,7 @@ app.include_router(projects_router)
 app.include_router(chat_router)
 app.include_router(planning_router)
 app.include_router(approvals_router)
+app.include_router(activity_router)
 
 
 @app.get("/api/health")

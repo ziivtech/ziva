@@ -15,7 +15,7 @@ from sqlalchemy import select
 from app.activity.models import RunStatus
 from app.clock import utcnow
 from app.llm.adapter import ModelNotConfiguredError
-from app.orchestration.runner import run_named_agent
+from app.orchestration.runner import close_interrupted_runs, run_named_agent
 from app.orchestration.runtime import get_runtime
 from app.planning.models import Objective, ObjectiveStatus
 from app.planning.schema import PlanDraft
@@ -32,6 +32,9 @@ async def draft_plan(objective_id: str) -> dict[str, Any]:
     with runtime.sessions() as db:
         objective = db.get_one(Objective, uuid.UUID(objective_id))
         project = db.get_one(Project, objective.project_id)
+        close_interrupted_runs(
+            db, project_id=project.id, agent="ziva", objective_id=objective.id, task_id=None
+        )
         outcome = await run_named_agent(
             db,
             agent="ziva",

@@ -4,8 +4,10 @@ Each call is checked in this order, and stops at the first check it fails:
   1. the tool exists and this agent is allowed to use it (deny by default);
   2. the arguments are valid;
   3. the run has calls left for this tool, and enough money left for it;
-then the tool runs with a time limit. Every call, whatever happens, is logged in tool_calls
-and the audit log. Output from outside ZIVA is marked as untrusted before the agent sees it.
+then the tool runs with a time limit. A call sets its reserve aside while it runs, so calls the
+model asks for side by side cannot all count the same money as theirs. Every call, whatever
+happens, is logged in tool_calls and the audit log. Output from outside ZIVA is marked as
+untrusted before the agent sees it.
 """
 
 import asyncio
@@ -39,6 +41,8 @@ class RunSpend:
     """Money spent by tools in one run, shared with the run's cost guard."""
 
     tools_usd: Decimal = Decimal(0)
+    # Set aside by tool calls still running; released when each one has its real cost.
+    reserved_usd: Decimal = Decimal(0)
 
 
 @dataclass
@@ -77,8 +81,13 @@ class Gateway:
             )
         if self._money_left() < definition.reserve_usd:
             return self._limit(tool_name, arguments, "Not enough budget left for this tool.")
+        # No await between the check and this, so a call running alongside sees the reserve.
         self.calls_made[tool_name] += 1
-        return await self._run(definition, parsed.model_dump(), parsed)
+        self.spend.reserved_usd += definition.reserve_usd
+        try:
+            return await self._run(definition, parsed.model_dump(), parsed)
+        finally:
+            self.spend.reserved_usd -= definition.reserve_usd
 
     def refuse(self, tool_name: str, arguments: dict[str, Any], reason: str) -> str:
         """Log a call that is not permitted; the agent is told why, and nothing runs."""
@@ -106,7 +115,8 @@ class Gateway:
         return text
 
     def _money_left(self) -> Decimal:
-        return self.run.cost_limit_usd - self.model_cost() - self.spend.tools_usd
+        spent = self.model_cost() + self.spend.tools_usd + self.spend.reserved_usd
+        return self.run.cost_limit_usd - spent
 
     def _as_agent_tool(self, definition: ToolDefinition) -> Tool[None]:
         async def call_through_gateway(**arguments: Any) -> str:

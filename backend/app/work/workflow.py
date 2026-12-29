@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from app.activity.models import RunStatus
 from app.clock import utcnow
-from app.orchestration.runner import run_named_agent
+from app.orchestration.runner import close_interrupted_runs, run_named_agent
 from app.orchestration.runtime import get_runtime
 from app.planning.models import Objective, ObjectiveStatus, TaskStatus
 from app.work.service import (
@@ -56,6 +56,13 @@ async def attempt_task(
             error = f"Task {waiting_on}, which this task needs, did not finish."
             stop_task(db, task=task, status=TaskStatus.CANCELLED, error=error)
             return {"outcome": SKIPPED, "error": error}
+        close_interrupted_runs(
+            db,
+            project_id=task.project_id,
+            agent=task.agent,
+            objective_id=task.objective_id,
+            task_id=task.id,
+        )
         mark_running(db, task)
         outcome = await run_named_agent(
             db,

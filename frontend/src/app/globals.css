@@ -7,6 +7,9 @@
   --color-border: #235347;
   --color-accent: #8eb69b;
   --color-text: #daf1de;
+  /* ZIIV brand greens from the company site, for glow and the mark only. */
+  --color-vivid: #2fa172;
+  --color-mint: #b4e2c8;
   --font-sans: var(--font-montserrat), system-ui, sans-serif;
 }
 
@@ -46,3 +49,104 @@ body {
 .document table { border-collapse: collapse; margin: 0.75rem 0; }
 .document th, .document td { border: 1px solid var(--color-border); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
 .document blockquote { border-left: 3px solid var(--color-border); padding-left: 0.75rem; color: color-mix(in srgb, var(--color-text) 80%, transparent); }
+
+/* Command centre: a full-screen heads-up display in ZIIV's colours.
+   Ambient motion (slow rings, the radar sweep, the scan line) is decoration and claims nothing.
+   Motion that signals work (fast rings, beams, ripples) runs only while an agent really works.
+   All of it stops for anyone whose device asks for less motion. */
+.hud-screen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 42%, color-mix(in srgb, var(--color-vivid) 14%, transparent), transparent 70%),
+    radial-gradient(ellipse 80% 60% at 50% 110%, color-mix(in srgb, var(--color-accent) 10%, transparent), transparent 70%),
+    var(--color-background);
+}
+.hud-grid {
+  position: absolute;
+  inset: -64px;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--color-border) 35%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-border) 35%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse at 50% 45%, black 25%, transparent 75%);
+}
+.hud-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 120px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-accent) 7%, transparent) 85%, color-mix(in srgb, var(--color-mint) 22%, transparent));
+}
+.hud-panel {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--color-border) 85%, transparent);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--color-panel) 96%, transparent), color-mix(in srgb, var(--color-background) 92%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-accent) 12%, transparent), 0 0 24px -12px color-mix(in srgb, var(--color-vivid) 40%, transparent);
+}
+.hud-panel::before,
+.hud-panel::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: var(--color-mint);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.hud-panel::before { top: -1px; left: -1px; border-top: 2px solid; border-left: 2px solid; border-top-left-radius: 0.75rem; }
+.hud-panel::after { bottom: -1px; right: -1px; border-bottom: 2px solid; border-right: 2px solid; border-bottom-right-radius: 0.75rem; }
+.hud-label { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: 0.28em; }
+.hud-glow { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--color-vivid) 60%, transparent)); }
+.hud-text-glow { text-shadow: 0 0 18px color-mix(in srgb, var(--color-vivid) 70%, transparent); }
+.hud-rotor { transform-box: view-box; transform-origin: center; }
+.hud-node { position: absolute; transform: translate(-50%, -50%); }
+.hud-node-ripple { position: absolute; inset: -6px; border-radius: 9999px; border: 1px solid var(--color-vivid); opacity: 0; pointer-events: none; }
+
+@keyframes hud-turn { to { transform: rotate(360deg); } }
+@keyframes hud-flow { to { stroke-dashoffset: -32; } }
+@keyframes hud-breathe { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+@keyframes hud-scan { 0% { transform: translateY(-140px); opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { transform: translateY(100vh); opacity: 0; } }
+@keyframes hud-drift { to { background-position: 48px 48px, 48px 48px; } }
+@keyframes hud-rise { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes hud-ripple { 0% { transform: scale(0.85); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes hud-draw { from { stroke-dasharray: 0 100; } }
+@keyframes hud-blink { 50% { opacity: 0.25; } }
+@keyframes hud-wake { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes hud-voice { 0%, 100% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } }
+
+/* Standing by: the core dims and holds still until the CEO wakes it. */
+/* Opacity, not a filter: a filter over the animated core would be repainted on every frame. */
+.hud-standby { opacity: 0.6; transition: opacity 0.8s ease; }
+.hud-awake { transition: opacity 0.8s ease; }
+.hud-standby .hud-rotor { animation-play-state: paused !important; }
+.hud-wake-flash { border: 2px solid var(--color-mint); opacity: 0; pointer-events: none; }
+.hud-voice-bar { transform-origin: bottom; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-grid { animation: hud-drift 40s linear infinite; }
+  .hud-scan { animation: hud-scan 9s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+  .hud-boot { animation: hud-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .hud-new { animation: hud-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .hud-draw { animation: hud-draw 1.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .hud-blink { animation: hud-blink 1.6s steps(2, start) infinite; }
+  .hud-breathe { animation: hud-breathe 6s ease-in-out infinite; }
+  .hud-rotor.hud-slow { animation: hud-turn 140s linear infinite; }
+  .hud-rotor.hud-slow-reverse { animation: hud-turn 90s linear infinite reverse; }
+  .hud-rotor.hud-sweep { animation: hud-turn 12s linear infinite; }
+  .hud-busy .hud-rotor.hud-slow { animation-duration: 30s; }
+  .hud-busy .hud-rotor.hud-slow-reverse { animation-duration: 18s; }
+  .hud-busy .hud-rotor.hud-sweep { animation-duration: 4s; }
+  .hud-busy .hud-breathe { animation-duration: 2s; }
+  .hud-flow { animation: hud-flow 0.9s linear infinite; }
+  .hud-node-ripple { animation: hud-ripple 1.8s ease-out infinite; }
+  .hud-wake-flash { animation: hud-wake 1.4s cubic-bezier(0.22, 1, 0.36, 1) 2 both; }
+  .hud-speaking .hud-voice-bar { animation: hud-voice 0.7s ease-in-out infinite; }
+}

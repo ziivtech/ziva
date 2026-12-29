@@ -57,8 +57,9 @@ def web_search_tool(searcher: WebSearcher) -> ToolDefinition:
         untrusted_output=True,
         timeout_seconds=120,
         max_calls_per_run=5,
-        # The first real search cost $0.14, nearly all of it the search results' tokens.
-        reserve_usd=Decimal("0.20"),
+        # On Opus, searches cost $0.14 to $0.32, nearly all of it the results' tokens. Haiku
+        # reads them at a fortieth of that; this leaves room for a long, high-rate prompt.
+        reserve_usd=Decimal("0.10"),
     )
 
 

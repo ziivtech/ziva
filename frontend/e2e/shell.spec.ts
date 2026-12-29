@@ -28,7 +28,7 @@ test("the sign-in page fits the screen and shows the server's answer", async ({ 
 test("a signed-in user sees the app shell for their screen size", async ({ page, baseURL }, testInfo) => {
   await fakeSignedIn(page, baseURL!);
   await page.route("**/api/projects", (route) => route.fulfill({ json: [] }));
-  await page.goto("/");
+  await page.goto("/projects");
 
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
   const isPhone = testInfo.project.name === "phone";

@@ -24,6 +24,7 @@ Run from the repository root.
 | Task | Command |
 | --- | --- |
 | Backend tests | `docker compose run --rm backend pytest` |
+| Crash-recovery drill only (kills a process mid-work, checks it resumes; free) | `docker compose run --rm backend pytest tests/test_crash_recovery.py` |
 | Backend lint | `docker compose run --rm backend ruff check .` |
 | Backend format check | `docker compose run --rm backend ruff format --check .` |
 | Backend types | `docker compose run --rm backend mypy` |

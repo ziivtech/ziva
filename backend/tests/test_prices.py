@@ -39,3 +39,17 @@ def test_costs_are_rounded_up_so_they_are_never_under_reported() -> None:
 def test_tokens_affordable() -> None:
     assert tokens_affordable(Decimal("0.50"), Decimal("20")) == 25_000
     assert tokens_affordable(Decimal("-1"), Decimal("20")) == 0
+
+
+def test_the_search_model_charges_its_short_prompt_rate() -> None:
+    usage = RequestUsage(input_tokens=100_000, output_tokens=1_000)
+
+    # 100,000 x $0.10 + 1,000 x $0.50 per million tokens
+    assert cost_of(usage, "claude-haiku-5-5") == Decimal("0.0105")
+
+
+def test_a_prompt_over_the_threshold_is_charged_the_long_rate_for_every_token() -> None:
+    usage = RequestUsage(input_tokens=100_001, output_tokens=1_000)
+
+    # 100,001 x $0.50 + 1,000 x $2.50 per million tokens
+    assert cost_of(usage, "claude-haiku-5-5") == Decimal("0.0525005")

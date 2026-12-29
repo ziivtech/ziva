@@ -31,7 +31,8 @@ class FakeToolCall:
     arguments: dict[str, Any] = field(default_factory=dict)
 
 
-FakeReply = str | FakeToolCall
+# A tuple asks for several tools in one reply, as the real model can; they run side by side.
+FakeReply = str | FakeToolCall | tuple[FakeToolCall, ...]
 
 
 class FakeModel(FunctionModel):
@@ -65,15 +66,19 @@ class FakeModel(FunctionModel):
     def _answer(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         reply = self._next_reply(messages, info)
         usage = RequestUsage(input_tokens=self.input_tokens, output_tokens=self.output_tokens)
-        return ModelResponse(parts=[_part(reply)], usage=usage)
+        return ModelResponse(parts=_parts(reply), usage=usage)
 
     async def _stream(
         self, messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | DeltaToolCalls]:
         """The same reply, word by word. Token counts are estimated by the library here."""
         reply = self._next_reply(messages, info)
-        if isinstance(reply, FakeToolCall):
-            yield {0: DeltaToolCall(name=reply.tool_name, json_args=json.dumps(reply.arguments))}
+        if not isinstance(reply, str):
+            calls = (reply,) if isinstance(reply, FakeToolCall) else reply
+            yield {
+                index: DeltaToolCall(name=call.tool_name, json_args=json.dumps(call.arguments))
+                for index, call in enumerate(calls)
+            }
             return
         for piece in re.findall(r"\S+\s*", reply):
             yield piece
@@ -89,10 +94,11 @@ class FakeModel(FunctionModel):
         return self.replies.pop(0)
 
 
-def _part(reply: FakeReply) -> ModelResponsePart:
-    if isinstance(reply, FakeToolCall):
-        return ToolCallPart(reply.tool_name, reply.arguments)
-    return TextPart(reply)
+def _parts(reply: FakeReply) -> list[ModelResponsePart]:
+    if isinstance(reply, str):
+        return [TextPart(reply)]
+    calls = (reply,) if isinstance(reply, FakeToolCall) else reply
+    return [ToolCallPart(call.tool_name, call.arguments) for call in calls]
 
 
 def _latest_tool_returns(messages: list[ModelMessage]) -> list[str]:

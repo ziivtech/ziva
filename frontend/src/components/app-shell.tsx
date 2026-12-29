@@ -4,14 +4,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 
+import { ZiivLogo } from "@/components/brand/ziiv-mark";
 import { Button } from "@/components/ui";
 import { useSession } from "@/lib/session";
 
-/** Only screens that exist are listed. Later build steps add Approvals, Activity and Audit. */
-const NAV_ITEMS = [
-  { href: "/", label: "Projects", activeFor: ["/projects/"] },
+export const NAV_ITEMS: readonly { href: string; label: string; activeFor: readonly string[] }[] = [
+  { href: "/", label: "Home", activeFor: [] },
+  { href: "/projects", label: "Projects", activeFor: ["/projects/"] },
   { href: "/approvals", label: "Approvals", activeFor: [] },
-] as const;
+  { href: "/activity", label: "Activity", activeFor: [] },
+  { href: "/audit", label: "Audit log", activeFor: [] },
+];
 
 function isActive(item: (typeof NAV_ITEMS)[number], pathname: string): boolean {
   return pathname === item.href || item.activeFor.some((prefix) => pathname.startsWith(prefix));
@@ -71,9 +74,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Brand() {
   return (
-    <Link href="/" className="flex flex-col leading-tight">
-      <span className="text-lg font-bold tracking-wide">ZIVA</span>
-      <span className="text-xs text-text/60">ZIIV Technologies</span>
+    <Link href="/" aria-label="ZIVA home">
+      <ZiivLogo product="ZIVA" />
     </Link>
   );
 }
